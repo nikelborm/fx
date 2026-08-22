@@ -52,6 +52,26 @@ pub const entries = [_]Entry{
         .subscription = true,
         .login_source = .grok_subscription,
     },
+    .{
+        .id = .zen,
+        .slug = "zen",
+        .aliases = &.{"opencode"},
+        .name = "OpenCode Zen",
+        .route_name = "OpenCode Zen",
+        .description = "Pay-as-you-go curated OpenCode gateway",
+        .subscription = false,
+        .login_source = .zen_api_key,
+    },
+    .{
+        .id = .go,
+        .slug = "go",
+        .aliases = &.{"opencode-go"},
+        .name = "OpenCode Go",
+        .route_name = "OpenCode Go",
+        .description = "Low-cost OpenCode subscription",
+        .subscription = true,
+        .login_source = .go_api_key,
+    },
 };
 
 /// The sign-in names joined with `|`, as `fx login` and `/logout` usage shows them.
@@ -110,11 +130,17 @@ test "auth provider catalog uses the model provider identity and explicit aliase
     try std.testing.expectEqual(model_provider.ProviderId.grok, parse("grok").?);
     try std.testing.expectEqual(model_provider.ProviderId.google, parse("google").?);
     try std.testing.expectEqual(model_provider.ProviderId.google, parse("GOOGLE").?);
+    try std.testing.expectEqual(model_provider.ProviderId.zen, parse("zen").?);
+    try std.testing.expectEqual(model_provider.ProviderId.zen, parse("opencode").?);
+    try std.testing.expectEqual(model_provider.ProviderId.go, parse("go").?);
+    try std.testing.expectEqual(model_provider.ProviderId.go, parse("opencode-go").?);
     try std.testing.expect(parse("openai-codex") == null);
     try std.testing.expect(parse("chatgpt") == null);
     try std.testing.expect(parse("unknown") == null);
     try std.testing.expect(find(.codex).subscription);
     try std.testing.expect(find(.grok).subscription);
+    try std.testing.expect(find(.go).subscription);
+    try std.testing.expect(!find(.zen).subscription);
     const google = find(.google);
     try std.testing.expectEqualStrings("google", google.slug);
     try std.testing.expectEqualStrings("Google", google.name);
@@ -124,14 +150,14 @@ test "auth provider catalog uses the model provider identity and explicit aliase
     try std.testing.expectEqual(types.CredentialSource.gemini_api_key, google.login_source);
 }
 
-test "catalog lists Vercel first, then Google, Codex, and Grok" {
-    const expected = [_]model_provider.ProviderId{ .gateway, .google, .codex, .grok };
+test "catalog lists Vercel first, then Google, Codex, Grok, Zen, and Go" {
+    const expected = [_]model_provider.ProviderId{ .gateway, .google, .codex, .grok, .zen, .go };
     try std.testing.expectEqual(expected.len, entries.len);
     for (expected, entries) |id, entry| try std.testing.expect(entry.id.eql(id));
 }
 
 test "the catalog names its providers in its own order" {
-    try std.testing.expectEqualStrings("vercel|google|codex|grok", slug_choices);
-    try std.testing.expectEqualStrings("gateway, google, codex, grok", provider_name_list);
+    try std.testing.expectEqualStrings("vercel|google|codex|grok|zen|go", slug_choices);
+    try std.testing.expectEqualStrings("gateway, google, codex, grok, zen, go", provider_name_list);
     for (provider_names, entries) |name, entry| try std.testing.expect(model_provider.parse(name).?.eql(entry.id));
 }

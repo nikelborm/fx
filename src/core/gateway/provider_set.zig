@@ -16,6 +16,8 @@ pub const Bundle = struct {
         vercel,
         chatgpt,
         grok,
+        zen,
+        go,
     };
     pub const Capabilities = struct {
         gateway_prompt_caching: bool = false,
@@ -65,6 +67,8 @@ pub const Set = struct {
     codex: Bundle,
     grok: Bundle,
     google: Bundle,
+    zen: Bundle,
+    go: Bundle,
     definitions: []const @import("../config/configured_provider.zig").Definition = &.{},
     /// Builds a configured provider's bundle; `configured_context` is passed through.
     configured_fn: ?*const fn (?*anyopaque, *const @import("../config/configured_provider.zig").Definition) Bundle = null,
@@ -77,6 +81,8 @@ pub const Set = struct {
             .codex => named(self.codex, provider.label()),
             .grok => named(self.grok, provider.label()),
             .google => named(self.google, provider.label()),
+            .zen => named(self.zen, provider.label()),
+            .go => named(self.go, provider.label()),
             .configured => blk: {
                 const factory = self.configured_fn orelse break :blk .{};
                 const registry = @import("../config/configured_provider.zig").Registry{ .definitions = self.definitions };
@@ -109,6 +115,8 @@ pub fn gateway_only(gateway: Bundle) Set {
         .codex = .{},
         .grok = .{},
         .google = .{},
+        .zen = .{},
+        .go = .{},
     };
 }
 
@@ -189,7 +197,14 @@ test "provider set selects each provider's complete route" {
         .model_catalog = .{ .context = &google_tag, .fetch_fn = Fake.model_catalog_fetch },
         .permission_reviewer = .{ .context = &google_tag, .review_fn = Fake.review },
     };
-    var providers = Set{ .gateway = gateway, .codex = codex, .grok = grok, .google = google };
+    var providers = Set{
+        .gateway = gateway,
+        .codex = codex,
+        .grok = grok,
+        .google = google,
+        .zen = .{},
+        .go = .{},
+    };
 
     try std.testing.expect(providers.select(.gateway).agent_stream.?.context.? == @as(*anyopaque, @ptrCast(&gateway_tag)));
     try std.testing.expect(providers.select(.gateway).capabilities.fx_search);

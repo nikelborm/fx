@@ -117,7 +117,7 @@ pub fn parseMethod(value: []const u8) ?Method {
 
 /// The WASM runtime cannot sign in to Grok or Google, so its lists leave them out.
 fn providerVisible(id: model_provider.ProviderId) bool {
-    if (comptime host_target.is_wasm) return id != .grok and id != .google;
+    if (comptime host_target.is_wasm) return id != .grok and id != .google and id != .zen and id != .go;
     return true;
 }
 
@@ -142,6 +142,7 @@ pub fn providerMethods(id: model_provider.ProviderId) []const Method {
     return switch (id) {
         .gateway => &.{ .oauth, .api_key },
         .google => &.{ .plan, .api_key },
+        .zen, .go => &.{.api_key},
         .codex, .grok, .configured => &.{},
     };
 }
@@ -152,7 +153,7 @@ pub fn methodMatchesSource(method: Method, source: types.CredentialSource) bool 
     return switch (method) {
         .oauth => source == .fx_login or source == .vercel_oidc_token,
         .plan => source == .google_subscription,
-        .api_key => source == .ai_gateway_api_key or source == .stored_key or source == .gemini_api_key,
+        .api_key => source == .ai_gateway_api_key or source == .stored_key or source == .gemini_api_key or source == .zen_api_key or source == .go_api_key,
     };
 }
 
@@ -173,6 +174,8 @@ test "gateway and google expose method columns while direct subscription provide
     try std.testing.expectEqualSlices(Method, &.{ .plan, .api_key }, providerMethods(.google));
     try std.testing.expectEqual(@as(usize, 0), providerMethods(.codex).len);
     try std.testing.expectEqual(@as(usize, 0), providerMethods(.grok).len);
+    try std.testing.expectEqualSlices(Method, &.{.api_key}, providerMethods(.zen));
+    try std.testing.expectEqualSlices(Method, &.{.api_key}, providerMethods(.go));
 }
 
 test "provider options include google on native builds" {
@@ -199,6 +202,8 @@ test "method ownership of credential sources is disjoint" {
     try std.testing.expect(methodMatchesSource(.plan, .google_subscription));
     try std.testing.expect(methodMatchesSource(.api_key, .stored_key));
     try std.testing.expect(methodMatchesSource(.api_key, .gemini_api_key));
+    try std.testing.expect(methodMatchesSource(.api_key, .zen_api_key));
+    try std.testing.expect(methodMatchesSource(.api_key, .go_api_key));
     try std.testing.expect(!methodMatchesSource(.oauth, .stored_key));
     try std.testing.expect(!methodMatchesSource(.oauth, .gemini_api_key));
     try std.testing.expect(!methodMatchesSource(.oauth, .google_subscription));
@@ -238,7 +243,7 @@ test "provider options follow the catalog order" {
     const expected = if (comptime host_target.is_wasm)
         &[_][]const u8{ "vercel", "codex" }
     else
-        &[_][]const u8{ "vercel", "google", "codex", "grok" };
+        &[_][]const u8{ "vercel", "google", "codex", "grok", "zen", "go" };
     try std.testing.expectEqual(expected.len, count);
     for (expected, buf[0..count]) |want, got| try std.testing.expectEqualStrings(want, got);
 }

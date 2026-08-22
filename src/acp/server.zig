@@ -679,6 +679,8 @@ fn missingCredentialMessage(alloc: Allocator, provider: model_provider.ProviderI
         .codex => credentials.missing_chatgpt_credential_message,
         .grok => credentials.missing_grok_credential_message,
         .google => credentials.missingGoogleCredentialMessage(alloc),
+        .zen => credentials.missing_zen_credential_message,
+        .go => credentials.missing_go_credential_message,
         .configured => "Configured provider authentication is unavailable",
     };
 }
@@ -10566,6 +10568,8 @@ test "ACP missingCredentialMessage returns provider-specific guidance for every 
     try std.testing.expectEqualStrings(credentials.missing_chatgpt_credential_message, missingCredentialMessage(std.testing.allocator, .codex));
     try std.testing.expectEqualStrings(credentials.missing_grok_credential_message, missingCredentialMessage(std.testing.allocator, .grok));
     try std.testing.expectEqualStrings(credentials.missing_google_credential_message, missingCredentialMessage(std.testing.allocator, .google));
+    try std.testing.expectEqualStrings(credentials.missing_zen_credential_message, missingCredentialMessage(std.testing.allocator, .zen));
+    try std.testing.expectEqualStrings(credentials.missing_go_credential_message, missingCredentialMessage(std.testing.allocator, .go));
     try std.testing.expectEqualStrings("Configured provider authentication is unavailable", missingCredentialMessage(std.testing.allocator, .{ .configured = .{ .len = 0 } }));
 }
 

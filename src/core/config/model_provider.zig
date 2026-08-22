@@ -59,6 +59,8 @@ pub const ProviderId = union(enum) {
     codex,
     grok,
     google,
+    zen,
+    go,
     configured: struct {
         bytes: [configured_provider.max_id_bytes]u8 = @splat(0),
         len: u8,
@@ -72,6 +74,8 @@ pub const ProviderId = union(enum) {
             .codex => "codex",
             .grok => "grok",
             .google => "google",
+            .zen => "zen",
+            .go => "go",
             .configured => |*value| value.bytes[0..value.len],
         };
     }
@@ -165,7 +169,7 @@ pub const ProviderSelection = struct {
 pub fn hasDefaultModel(provider: ProviderId) bool {
     return switch (provider) {
         .gateway, .google => true,
-        .codex, .grok, .configured => false,
+        .codex, .grok, .zen, .go, .configured => false,
     };
 }
 
@@ -188,6 +192,8 @@ pub fn parse(value: []const u8) ?ProviderId {
     if (std.ascii.eqlIgnoreCase(value, "codex")) return .codex;
     if (std.ascii.eqlIgnoreCase(value, "grok")) return .grok;
     if (std.ascii.eqlIgnoreCase(value, "google")) return .google;
+    if (std.ascii.eqlIgnoreCase(value, "zen") or std.ascii.eqlIgnoreCase(value, "opencode")) return .zen;
+    if (std.ascii.eqlIgnoreCase(value, "go") or std.ascii.eqlIgnoreCase(value, "opencode-go")) return .go;
     configured_provider.validate_id(value) catch return null;
     return configured_with_name(value);
 }
@@ -225,7 +231,7 @@ pub fn hostManagesRoute(provider: ProviderId, host_manages_provider_routes: bool
 
 test "a host that manages provider routes manages every route but Gateway" {
     const configured = parse("local").?;
-    for ([_]ProviderId{ .codex, .grok, .google, configured }) |provider| {
+    for ([_]ProviderId{ .codex, .grok, .google, .zen, .go, configured }) |provider| {
         try std.testing.expect(hostManagesRoute(provider, true));
         try std.testing.expect(!hostManagesRoute(provider, false));
     }
@@ -237,11 +243,13 @@ pub fn authorizesCredential(provider: ProviderId, source: ?types.CredentialSourc
     const selected = source orelse return false;
     if (selected == .host_managed) return true;
     return switch (provider) {
-        .gateway => selected != .chatgpt_subscription and selected != .grok_subscription and selected != .gemini_api_key and selected != .google_subscription and selected != .configured,
+        .gateway => selected != .chatgpt_subscription and selected != .grok_subscription and selected != .gemini_api_key and selected != .google_subscription and selected != .zen_api_key and selected != .go_api_key and selected != .configured,
         .configured => selected == .configured,
         .codex => selected == .chatgpt_subscription,
         .grok => selected == .grok_subscription,
         .google => selected == .gemini_api_key or selected == .google_subscription,
+        .zen => selected == .zen_api_key,
+        .go => selected == .go_api_key,
     };
 }
 
@@ -264,6 +272,12 @@ test "explicit providers authorize only their own credential origins" {
     try std.testing.expect(!authorizesCredential(.google, null));
     try std.testing.expect(!authorizesCredential(.gateway, .gemini_api_key));
     try std.testing.expect(!authorizesCredential(.gateway, .google_subscription));
+    try std.testing.expect(authorizesCredential(.zen, .zen_api_key));
+    try std.testing.expect(authorizesCredential(.go, .go_api_key));
+    try std.testing.expect(!authorizesCredential(.zen, .ai_gateway_api_key));
+    try std.testing.expect(!authorizesCredential(.go, .zen_api_key));
+    try std.testing.expect(!authorizesCredential(.gateway, .zen_api_key));
+    try std.testing.expect(!authorizesCredential(.gateway, .go_api_key));
 }
 
 test "configured provider identity serializes its binding and rejects rebinding" {
@@ -334,7 +348,13 @@ test "provider parsing recognizes builtins and validated configured names" {
     try std.testing.expectEqual(ProviderId.grok, parse("GROK").?);
     try std.testing.expectEqual(ProviderId.google, parse("google").?);
     try std.testing.expectEqual(ProviderId.google, parse("GOOGLE").?);
+    try std.testing.expectEqual(ProviderId.zen, parse("zen").?);
+    try std.testing.expectEqual(ProviderId.zen, parse("opencode").?);
+    try std.testing.expectEqual(ProviderId.go, parse("go").?);
+    try std.testing.expectEqual(ProviderId.go, parse("opencode-go").?);
     try std.testing.expectEqualStrings("google", ProviderId.label(&.google));
+    try std.testing.expectEqualStrings("zen", ProviderId.label(&.zen));
+    try std.testing.expectEqualStrings("go", ProviderId.label(&.go));
     try std.testing.expect(parse("openai-codex").? == .configured);
     try std.testing.expect(parse("bad/name") == null);
     try std.testing.expect(parse("") == null);

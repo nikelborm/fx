@@ -23,13 +23,13 @@ const decimal = @import("decimal.zig");
 pub const Decimal = decimal.Decimal;
 pub const parseDecimal = decimal.parse;
 
-/// The most provider and billing pairs a session keeps apart: each of the 4
+/// The most provider and billing pairs a session keeps apart: each of the 6
 /// built-in providers in every billing mode, unknown included, and each of
 /// the 32 custom connections, whose billing fx cannot tell. Usage of a pair
 /// past the limit stays in the D92 totals only, unattributed. A test in
 /// `src/core/shared/types.zig` ties it, and the two limits below, to the
 /// provider and call record limits.
-pub const max_rows = 4 * 3 + 32;
+pub const max_rows = 6 * 3 + 32;
 /// The most requests kept open for their evidence to be replaced.
 const max_open = 16;
 /// A custom connection's longest name.
@@ -781,7 +781,7 @@ test "a pair past the row limit, a provider name fx would not save, and an unsaf
 }
 
 test "the row limit holds each built-in provider in every billing mode and each custom connection" {
-    try std.testing.expectEqual(@as(usize, 44), max_rows);
+    try std.testing.expectEqual(@as(usize, 50), max_rows);
     try std.testing.expect(max_rows <= std.math.maxInt(u8));
     // A session holds one ledger of a fixed size, whatever its history.
     try std.testing.expect(@sizeOf(Ledger) <= 20 * 1024);

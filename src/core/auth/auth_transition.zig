@@ -46,6 +46,8 @@ pub fn decideLogoutProvider(facts: LogoutFacts) model_provider.ProviderId {
     if (facts.selected == .grok or facts.active_source == .grok_subscription) return .grok;
     if (facts.selected == .codex or facts.active_source == .chatgpt_subscription) return .codex;
     if (facts.selected == .google or facts.active_source == .gemini_api_key or facts.active_source == .google_subscription) return .google;
+    if (facts.selected == .zen or facts.active_source == .zen_api_key) return .zen;
+    if (facts.selected == .go or facts.active_source == .go_api_key) return .go;
     if (facts.active_source == .fx_login) return .gateway;
 
     const has_google = facts.available_sources.contains(.google_subscription) or
@@ -74,7 +76,7 @@ pub fn logoutFallbackProviders(facts: LogoutFacts) [2]?model_provider.ProviderId
     if (!removed.eql(facts.selected) or removed == .gateway) return candidates;
 
     var count: usize = 0;
-    for ([_]model_provider.ProviderId{ .gateway, .codex, .grok, .google }) |provider| {
+    for ([_]model_provider.ProviderId{ .gateway, .codex, .grok, .google, .zen, .go }) |provider| {
         if (count >= candidates.len) break;
         if (provider.eql(removed)) continue;
         const available = switch (provider) {
@@ -86,6 +88,8 @@ pub fn logoutFallbackProviders(facts: LogoutFacts) [2]?model_provider.ProviderId
             .grok => facts.available_sources.contains(.grok_subscription),
             .google => facts.available_sources.contains(.gemini_api_key) or
                 facts.available_sources.contains(.google_subscription),
+            .zen => facts.available_sources.contains(.zen_api_key),
+            .go => facts.available_sources.contains(.go_api_key),
             .configured => false,
         };
         if (!available) continue;
@@ -192,6 +196,14 @@ pub fn signInCompletion(
             .{ .switch_provider = .google }
         else
             .{ .activate_source = .google_subscription },
+        .zen => if (provider_routing_supported)
+            .{ .switch_provider = .zen }
+        else
+            .{ .activate_source = .zen_api_key },
+        .go => if (provider_routing_supported)
+            .{ .switch_provider = .go }
+        else
+            .{ .activate_source = .go_api_key },
     };
 }
 

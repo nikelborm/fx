@@ -10455,7 +10455,7 @@ fn runAcpRoutedChildForTest(case: AcpRoutedChildCase) !AcpRoutedChildForTest {
     const fake_stream: provider_set.Bundle = .{
         .agent_stream = .{ .context = &observed, .stream_fn = AcpRoutedChildForTest.stream },
     };
-    state.cfg.provider_set = .{ .gateway = fake_stream, .codex = fake_stream, .grok = fake_stream, .google = fake_stream };
+    state.cfg.provider_set = .{ .gateway = fake_stream, .codex = fake_stream, .grok = fake_stream, .google = fake_stream, .zen = fake_stream, .go = fake_stream };
     var capture_dir = std.testing.tmpDir(.{});
     defer capture_dir.cleanup();
     var capture = try capture_dir.dir.createFile(io_mod.getIo(), "acp-out.jsonl", .{ .read = true });

@@ -12,6 +12,8 @@ const google_gemini_permission_reviewer = @import("../gateway/google_gemini_perm
 const provider_catalog = @import("../core/auth/provider_catalog.zig");
 const chat_completions = @import("../gateway/chat_completions.zig");
 const configured_provider = @import("../core/config/configured_provider.zig");
+const opencode = @import("../gateway/opencode.zig");
+const opencode_models = @import("../gateway/opencode_models.zig");
 
 fn configuredBundle(_: ?*anyopaque, definition: *const configured_provider.Definition) provider_set.Bundle {
     return chat_completions.bundle(definition);
@@ -47,6 +49,22 @@ pub const native = provider_set.Set{
         .cli_model_catalog = google_gemini_models.cli_model_catalog_provider,
         .model_catalog = google_gemini_models.model_catalog_provider,
         .permission_reviewer = google_gemini_permission_reviewer.provider,
+    },
+    .zen = .{
+        .presentation = provider_catalog.find(.zen),
+        .auth_strategy = .zen,
+        .agent_stream = opencode.zen_agent_stream_provider,
+        .cli_model_catalog = opencode_models.zen_cli_model_catalog_provider,
+        .model_catalog = opencode_models.zen_model_catalog_provider,
+        .permission_reviewer = gateway.permission_reviewer.provider,
+    },
+    .go = .{
+        .presentation = provider_catalog.find(.go),
+        .auth_strategy = .go,
+        .agent_stream = opencode.go_agent_stream_provider,
+        .cli_model_catalog = opencode_models.go_cli_model_catalog_provider,
+        .model_catalog = opencode_models.go_model_catalog_provider,
+        .permission_reviewer = gateway.permission_reviewer.provider,
     },
 };
 

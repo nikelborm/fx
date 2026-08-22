@@ -24,6 +24,8 @@ const chatgpt_oauth = @import("../auth/chatgpt_oauth.zig");
 const gemini_api_key = @import("../auth/gemini_api_key.zig");
 const google_oauth = @import("../auth/google_oauth.zig");
 const grok_oauth = @import("../auth/grok_oauth.zig");
+const opencode_login = @import("../auth/opencode_login.zig");
+const opencode_session = @import("../auth/opencode_session.zig");
 const text_utils = @import("../shared/text_utils.zig");
 const provider_catalog = @import("../auth/provider_catalog.zig");
 const auth_transition = @import("../auth/auth_transition.zig");
@@ -52,12 +54,19 @@ const provider_busy_message = "Provider switching is unavailable until active an
 const credential_busy_message = "Credential switching is unavailable until active and queued work finishes.";
 const sign_out_busy_message = "Sign out is unavailable until active and queued work finishes.";
 
+fn usesApiKeySignIn(provider: model_provider.ProviderId) bool {
+    return provider == .zen or provider == .go;
+}
+
 fn providerFailureMessage(
     intent: ProviderSwitchIntent,
+    target: model_provider.ProviderId,
     ordinary: []const u8,
-    after_oauth: []const u8,
+    after_subscription: []const u8,
+    after_api_key: []const u8,
 ) []const u8 {
-    return if (intent == .post_oauth) after_oauth else ordinary;
+    if (intent != .post_oauth) return ordinary;
+    return if (usesApiKeySignIn(target)) after_api_key else after_subscription;
 }
 
 /// What a provider switch refused as busy names. After a subscription
@@ -661,6 +670,8 @@ pub fn Runtime(comptime App: type) type {
                             .codex => credentials.missing_chatgpt_interactive_credential_message,
                             .grok => credentials.missing_grok_interactive_credential_message,
                             .google => credentials.missingGoogleInteractiveMessage(app.alloc),
+                            .zen => credentials.missing_zen_interactive_credential_message,
+                            .go => credentials.missing_go_interactive_credential_message,
                             .configured => blk: {
                                 configured_body = try configuredMissingText(app, provider);
                                 break :blk configured_body.?;
@@ -701,6 +712,10 @@ pub fn Runtime(comptime App: type) type {
                         credentials.missingGoogleInteractiveMessage(app.alloc)
                     else if (provider == .grok)
                         credentials.missing_grok_interactive_credential_message
+                    else if (provider == .zen)
+                        credentials.missing_zen_interactive_credential_message
+                    else if (provider == .go)
+                        credentials.missing_go_interactive_credential_message
                     else
                         credentials.missing_chatgpt_interactive_credential_message,
                 }, true);
@@ -810,6 +825,8 @@ pub fn Runtime(comptime App: type) type {
             if (logout_provider == .google) return logoutGoogleWithOptions(app, agent, logout_args.disconnect);
             if (logout_provider == .grok) return logoutGrok(app, agent);
             if (logout_provider == .codex) return logoutCodex(app, agent);
+            if (logout_provider == .zen) return logoutOpenCode(app, agent, .zen);
+            if (logout_provider == .go) return logoutOpenCode(app, agent, .go);
             return logoutFxLogin(app);
         }
 
@@ -991,6 +1008,37 @@ pub fn Runtime(comptime App: type) type {
             }
             try reconcileSubscriptionLogout(app, agent, .grok);
             try startRemoteRevocation(app, &revocation, local.kept);
+        }
+
+        fn logoutOpenCode(app: *App, agent: *AppAgent, kind: opencode_session.Kind) !void {
+            _ = agent;
+            const product = if (kind == .zen) "OpenCode Zen" else "OpenCode Go";
+            const outcome = opencode_session.logout(kind) catch {
+                const body = try app.alloc.print(
+                    "Could not durably sign out of {s}. The current source is unchanged.",
+                    .{product},
+                );
+                defer app.alloc.free(body);
+                try writeAuthNotice(app, .{ .topic = "auth", .tone = .@"error", .body = body });
+                return;
+            };
+            const source: credentials.Source = if (kind == .zen) .zen_api_key else .go_api_key;
+            const changed = if (comptime @hasDecl(@TypeOf(app.auth), "reconcileAfterOpenCodeLogout"))
+                try app.auth.reconcileAfterOpenCodeLogout(app.alloc, source)
+            else
+                false;
+            applyCredentialChange(app, changed);
+            const deleted_body = try app.alloc.print("Signed out of {s}.", .{product});
+            defer app.alloc.free(deleted_body);
+            const missing_body = try app.alloc.print("No {s} API key found.", .{product});
+            defer app.alloc.free(missing_body);
+            const not_durable_body = try app.alloc.print("Signed out of {s}, but could not confirm the profile directory update.", .{product});
+            defer app.alloc.free(not_durable_body);
+            try writeAuthNotice(app, switch (outcome) {
+                .deleted => .{ .topic = "auth", .tone = .neutral, .body = deleted_body },
+                .missing => .{ .topic = "auth", .tone = .neutral, .body = missing_body },
+                .deleted_not_durable => .{ .topic = "auth", .tone = .warning, .body = not_durable_body },
+            });
         }
 
         /// Signs out of fx login locally, then revokes the session at the
@@ -1439,6 +1487,19 @@ pub fn Runtime(comptime App: type) type {
                         prepareApiKeyInputBoundary(app);
                         app.auth.openGoogleApiKeyPickerFromRoot(app.alloc);
                     },
+                    .zen_login, .go_login => {
+                        if (comptime !runtime_profile.allows(App, .native_auth)) {
+                            try app.writeDomainNotice(.{
+                                .topic = "auth",
+                                .tone = .warning,
+                                .body = "OpenCode API key login is unavailable in this WASM session.",
+                            }, true);
+                            return;
+                        }
+                        prepareApiKeyInputBoundary(app);
+                        const target: model_provider.ProviderId = if (action == .go_login) .go else .zen;
+                        app.auth.openOpenCodeApiKeyPickerFromRoot(app.alloc, target);
+                    },
                     .setup => {
                         if (comptime !runtime_profile.allows(App, .native_auth)) {
                             try app.writeDomainNotice(.{
@@ -1801,7 +1862,7 @@ pub fn Runtime(comptime App: type) type {
         fn keySaveTicket(app: *App, agent: *AppAgent, target: auth_runtime.ApiKeyTarget) ?auth_runtime.ApiKeySaveTicket {
             const asked = keySaveContext(app, agent) orelse return null;
             const switch_provider = switch (target) {
-                .google => true,
+                .google, .zen, .go => true,
                 .gateway => if (comptime provider_picker_runtime.supported(App)) app.input_runtime.picker.key_field_open else false,
             };
             return .{ .asked = asked, .switch_provider = switch_provider };
@@ -1977,6 +2038,35 @@ pub fn Runtime(comptime App: type) type {
                         .body = body,
                     }, true);
                 },
+                .opencode_saved => |saved| {
+                    const target = saved.provider orelse .zen;
+                    const product = if (target == .go) "OpenCode Go" else "OpenCode Zen";
+                    const path = if (target == .go) profile_paths.displayText("~/.fx/go-auth.json") else profile_paths.displayText("~/.fx/zen-auth.json");
+                    if (!saved.adopted) return writeKeyStoredOnlyNotice(app, "Saved the OpenCode API key to {s}.", path);
+                    const body = try app.alloc.print("Saved the {s} API key.", .{product});
+                    defer app.alloc.free(body);
+                    try app.writeDomainNotice(.{ .topic = "auth", .tone = .neutral, .body = body }, true);
+                    const source: credentials.Source = if (target == .go) .go_api_key else .zen_api_key;
+                    rememberCredentialSource(app, source);
+                    if (keySaveSwitchesTo(app, agent, saved, target)) {
+                        try switchProvider(app, agent, target, false, .manual);
+                    } else {
+                        applyCredentialChange(app, saved.changed);
+                    }
+                },
+                .opencode_store_failed => |target| {
+                    const product = if (target == .go) "OpenCode Go" else "OpenCode Zen";
+                    const path = if (target == .go) profile_paths.displayText("~/.fx/go-auth.json") else profile_paths.displayText("~/.fx/zen-auth.json");
+                    const body = try app.alloc.print("Could not save the {s} API key to {s}. Nothing was stored.", .{ product, path });
+                    defer app.alloc.free(body);
+                    try app.writeDomainNotice(.{ .topic = "auth", .tone = .@"error", .body = body }, true);
+                },
+                .opencode_reload_failed => |target| {
+                    const product = if (target == .go) "OpenCode Go" else "OpenCode Zen";
+                    const body = try app.alloc.print("Saved the {s} API key, but could not make it active.", .{product});
+                    defer app.alloc.free(body);
+                    try app.writeDomainNotice(.{ .topic = "auth", .tone = .warning, .body = body }, true);
+                },
             }
         }
 
@@ -2067,7 +2157,7 @@ pub fn Runtime(comptime App: type) type {
         fn rememberCredentialSource(app: *App, source: credentials.Source) void {
             // Subscriptions are selected by model route, not as a global Gateway
             // credential preference. Their saved sessions coexist independently.
-            if (source == .chatgpt_subscription or source == .grok_subscription or source == .google_subscription) return;
+            if (source == .chatgpt_subscription or source == .grok_subscription or source == .google_subscription or source == .zen_api_key or source == .go_api_key) return;
             if (comptime @hasDecl(App, "persistCredentialSourcePreference")) {
                 app.persistCredentialSourcePreference(source);
                 return;
@@ -2250,7 +2340,7 @@ pub fn Runtime(comptime App: type) type {
                     try writeSwitchFailure(app, agent, .{
                         .topic = "provider",
                         .tone = .warning,
-                        .body = providerFailureMessage(intent, provider_busy_message, "Subscription sign-in completed, but provider activation is unavailable until active and queued work finishes. The current provider is unchanged."),
+                        .body = providerFailureMessage(intent, target, provider_busy_message, "Subscription sign-in completed, but provider activation is unavailable until active and queued work finishes. The current provider is unchanged.", "Sign-in completed, but provider activation is unavailable until active and queued work finishes. The current provider is unchanged."),
                     }, true, busySwitchKept(intent));
                     return;
                 },
@@ -2913,6 +3003,10 @@ pub fn Runtime(comptime App: type) type {
                             prepareApiKeyInputBoundary(app);
                             app.auth.openGoogleApiKeyPicker(app.alloc);
                         },
+                        .zen, .go => {
+                            prepareApiKeyInputBoundary(app);
+                            app.auth.openOpenCodeApiKeyPickerForProviderSwitch(app.alloc, target);
+                        },
                         .gateway, .configured => {},
                     }
                 }
@@ -2928,6 +3022,10 @@ pub fn Runtime(comptime App: type) type {
                             "Run fx login grok, then try switching again."
                         else if (target == .google)
                             credentials.missingGoogleInteractiveMessage(app.alloc)
+                        else if (target == .zen)
+                            credentials.missing_zen_interactive_credential_message
+                        else if (target == .go)
+                            credentials.missing_go_interactive_credential_message
                         else
                             credentials.missing_interactive_credential_message,
                     }, true, .provider);
@@ -2952,7 +3050,7 @@ pub fn Runtime(comptime App: type) type {
                 try writeSwitchFailure(app, agent, .{
                     .topic = "provider",
                     .tone = .@"error",
-                    .body = providerFailureMessage(intent, "The target provider returned no supported models. The current provider is unchanged.", "Subscription sign-in completed, but its model catalog returned no supported models. The current provider is unchanged."),
+                    .body = providerFailureMessage(intent, target, "The target provider returned no supported models. The current provider is unchanged.", "Subscription sign-in completed, but its model catalog returned no supported models. The current provider is unchanged.", "Sign-in completed, but its model catalog returned no supported models. The current provider is unchanged."),
                 }, true, .provider);
                 return false;
             };
@@ -2971,8 +3069,10 @@ pub fn Runtime(comptime App: type) type {
                     .tone = .warning,
                     .body = providerFailureMessage(
                         intent,
+                        target,
                         provider_busy_message,
                         "Subscription sign-in completed, but provider activation is unavailable until active and queued work finishes. The current provider is unchanged.",
+                        "Sign-in completed, but provider activation is unavailable until active and queued work finishes. The current provider is unchanged.",
                     ),
                 }, true, busySwitchKept(intent));
                 return false;
@@ -3918,6 +4018,8 @@ pub fn Runtime(comptime App: type) type {
                 .ai_gateway_api_key,
                 .stored_key,
                 .gemini_api_key,
+                .zen_api_key,
+                .go_api_key,
                 .host_managed,
                 .configured,
                 => {},
@@ -4042,6 +4144,8 @@ pub fn Runtime(comptime App: type) type {
                 .chatgpt_subscription => .codex,
                 .grok_subscription => .grok,
                 .google_subscription => .google,
+                .zen_api_key => .zen,
+                .go_api_key => .go,
                 .vercel_oidc_token, .ai_gateway_api_key, .stored_key, .gemini_api_key, .host_managed, .configured => null,
             };
         }
@@ -4183,7 +4287,7 @@ pub fn Runtime(comptime App: type) type {
                 .chatgpt_subscription => try beginChatGptSignIn(app, agent),
                 .grok_subscription => try beginGrokSignIn(app, agent),
                 .google_subscription => try beginGoogleSignIn(app, agent),
-                .vercel_oidc_token, .ai_gateway_api_key, .stored_key, .gemini_api_key, .host_managed, .configured => false,
+                .vercel_oidc_token, .ai_gateway_api_key, .stored_key, .gemini_api_key, .zen_api_key, .go_api_key, .host_managed, .configured => false,
             };
             return if (opened) .opened else .none;
         }
@@ -5519,7 +5623,7 @@ test "interactive subscription sign-in rejects active and queued work before OAu
                 .codex => try Runtime(BusySignInApp).beginChatGptSignIn(&app, (&app).agent()),
                 .grok => try Runtime(BusySignInApp).beginGrokSignIn(&app, (&app).agent()),
                 .google => try Runtime(BusySignInApp).beginGoogleSignIn(&app, (&app).agent()),
-                .gateway, .configured => unreachable,
+                .gateway, .zen, .go, .configured => unreachable,
             };
             try std.testing.expect(!opened);
 

@@ -27,7 +27,7 @@ fx is meant to be embedded and extended. Scripts call it with `fx ask`, editors 
 
 - **Small and fast**: CI fails a pull request if any benchmarked command, such as `fx help` or `fx status --json`, takes longer than 2 ms on Linux ([benchmarks](benchmarks/)). Stable releases for Apple silicon must also fit under a fixed size limit.
 - **Built-in tools**: fx finds, reads, and edits files, runs shell commands, searches the web and reads URLs, and delegates work to subagents. A development server or file watcher can keep running while it works ([tools](https://fx.sh/docs/capabilities/tools)).
-- **Model choice**: sign in to Vercel AI Gateway, use a Google AI Ultra plan or a Gemini API key, use a ChatGPT or Grok subscription, or connect an OpenAI-compatible Chat Completions endpoint such as Ollama or OpenRouter ([custom model connections](https://fx.sh/docs/configure-fx/custom-model-connections)).
+- **Model choice**: sign in to Vercel AI Gateway, use a Google AI Ultra plan or a Gemini API key, use a ChatGPT, Grok, OpenCode Zen, or OpenCode Go account, or connect an OpenAI-compatible Chat Completions endpoint such as Ollama or OpenRouter ([custom model connections](https://fx.sh/docs/configure-fx/custom-model-connections)).
 - **Inline output**: you can scroll, search, and copy the conversation like any other command's output, and tmux bindings and copy mode keep working. Terminals that support the [Program Status Protocol](https://www.superlogical.com/rex/docs/build/program-status) can also show when fx is busy or waiting for you.
 - **Your own shell**: commands run in your login shell, with your aliases, functions, and `PATH`. fx runs your startup files once and reuses the result until one of them changes, so a slow `.zshrc` doesn't slow down every command. Commands also receive `AI_AGENT=fx` in their environment, so development tools can detect fx.
 - **Permissions**: the default `auto` mode runs routine work, such as editing project files and running tests, without asking. Anything else goes first to a model that checks the exact action for prompt injection or malicious behavior, and fx holds the action if the check finds a problem. Switch to `ask` to approve each action yourself, or to `full-access` to turn the checks off ([permissions](https://fx.sh/docs/configure-fx/permissions)).
@@ -53,7 +53,11 @@ fx login google             # Google AI Ultra plan
 fx login google --api-key   # Gemini API key
 fx login codex              # ChatGPT subscription
 fx login grok               # Grok subscription
+fx login zen                # OpenCode Zen API key
+fx login go                 # OpenCode Go API key
 ```
+
+OpenCode Zen and OpenCode Go use API keys stored privately at `~/.fx/zen-auth.json` and `~/.fx/go-auth.json` (mode 0600). Those keys are never sent to Vercel AI Gateway; inference and model catalogs go to `https://opencode.ai/zen/v1/...` and `https://opencode.ai/zen/go/v1/...`.
 
 Then open a project and start fx:
 

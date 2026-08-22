@@ -10,6 +10,8 @@ const auth_runtime = @import("../auth/auth_runtime.zig");
 const chatgpt_oauth = @import("../auth/chatgpt_oauth.zig");
 const google_oauth = @import("../auth/google_oauth.zig");
 const grok_oauth = @import("../auth/grok_oauth.zig");
+const opencode_login = @import("../auth/opencode_login.zig");
+const opencode_session = @import("../auth/opencode_session.zig");
 const acp_runner = @import("acp_runner.zig");
 const cli_ask = @import("cli_ask.zig");
 const decision_line = @import("decision_line.zig");
@@ -1771,7 +1773,7 @@ fn formatLoginProviderSwitchNotice(
 ) !?[]u8 {
     if (previous_provider.eql(target)) return null;
     const display_name = switch (target) {
-        .gateway, .codex, .grok, .google => provider_catalog.find(target).name,
+        .gateway, .codex, .grok, .google, .zen, .go => provider_catalog.find(target).name,
         .configured => target.label(),
     };
     // The model comes from a catalog, and a configured name from the profile.
@@ -1936,6 +1938,7 @@ fn runProviderLogin(alloc: Allocator, cfg: Config, provider: model_provider.Prov
         .codex => chatgpt_oauth.runLogin(alloc, cfg.gateway_provider.oauth_transport, cfg.url_opener),
         .grok => grok_oauth.runLogin(alloc, cfg.gateway_provider.oauth_transport, cfg.url_opener),
         .google => return error.GoogleLoginUsesDedicatedRunner,
+        .zen, .go => return error.OpenCodeLoginUsesKeySetup,
         .configured => return error.ConfiguredProviderUsesEnvironmentAuth,
     };
     signed_in catch |err| return signInFailure(hangup_watch, err);
@@ -2203,13 +2206,24 @@ fn activateProviderSelectionFallible(
             .codex => "Codex is already selected.\n",
             .grok => "Grok is already selected.\n",
             .google => "Google is already selected.\n",
+            .zen => "OpenCode Zen is already selected.\n",
+            .go => "OpenCode Go is already selected.\n",
             .configured => "Configured provider is already selected.\n",
         });
         return true;
     }
 
     var performed_login: ?model_provider.ProviderId = null;
-    if (cfg.auth_mode == .local and prepared_credential == null and provider_catalog.find(target).subscription and caller == .provider_command) {
+    if (cfg.auth_mode == .local and prepared_credential == null and caller == .provider_command and
+        (target == .zen or target == .go))
+    {
+        try failIfLoginTerminalHungUp();
+        try retryKeptSignOuts(alloc, cfg, deps, &hangup_watch, target);
+        if (!try runOpenCodeKeySetup(alloc, deps, target, if (target == .zen) "fx provider zen" else "fx provider go")) return false;
+        performed_login = target;
+        prepared_credential = try prepareCredentialUnlessHungUp(alloc, cfg, &sign_in_transport, &hangup_watch, target, preferred_source);
+    }
+    if (cfg.auth_mode == .local and prepared_credential == null and provider_catalog.find(target).subscription and target != .go and caller == .provider_command) {
         // As in `fx login`, `failIfLoginTerminalHungUp` ends the sign-in on a
         // hung-up terminal before any request (for `fx login`,
         // `tests/e2e/cli.test.ts` "fx login vercel on a hung-up terminal exits
@@ -2245,6 +2259,8 @@ fn activateProviderSelectionFallible(
                     "no Google account is active. Run fx login google to choose the Google account to use"
                 else
                     "configure a Google credential first: run fx login google to use your Google AI Ultra plan, or, for a Gemini API key, run fx login google --api-key or set GEMINI_API_KEY",
+                .zen => "OpenCode Zen API key is unavailable",
+                .go => "OpenCode Go API key is unavailable",
                 .gateway => "configure a Gateway credential first",
                 .configured => blk: {
                     configured_detail = try configuredCredentialDetail(alloc, definition);
@@ -2259,6 +2275,8 @@ fn activateProviderSelectionFallible(
             .codex => "Codex model catalog is unavailable",
             .grok => "Grok model catalog is unavailable",
             .google => "Google model catalog is unavailable",
+            .zen => "OpenCode Zen model catalog is unavailable",
+            .go => "OpenCode Go model catalog is unavailable",
             .gateway => "Gateway model catalog is unavailable",
             .configured => "Configured model catalog is unavailable",
         });
@@ -2417,6 +2435,8 @@ fn activateProviderSelectionFallible(
     if (performed_login) |provider| switch (provider) {
         .codex => try writeStdout(deps, "Signed in with Codex.\n"),
         .grok => try writeStdout(deps, "Signed in with Grok.\n"),
+        .zen => try writeStdout(deps, "Signed in with OpenCode Zen.\n"),
+        .go => try writeStdout(deps, "Signed in with OpenCode Go.\n"),
         .gateway, .google, .configured => {},
     };
     if (caller == .provider_command) {
@@ -2425,6 +2445,8 @@ fn activateProviderSelectionFallible(
             .codex => "Provider set to Codex.\n",
             .grok => "Provider set to Grok.\n",
             .google => "Provider set to Google.\n",
+            .zen => "Provider set to OpenCode Zen.\n",
+            .go => "Provider set to OpenCode Go.\n",
             .configured => "Provider set to configured connection.\n",
         });
     }
@@ -2752,6 +2774,8 @@ fn runNonInteractiveWithDeps(
                 };
             }
             if (login_provider == .google) return runGoogleLogout(alloc, cfg, deps, &hangup_watch, &revocation_transport, logout_args.disconnect);
+            if (login_provider == .zen) return runOpenCodeLogout(alloc, deps, .zen);
+            if (login_provider == .go) return runOpenCodeLogout(alloc, deps, .go);
             const wait_line: LogoutWaitLine = .{ .deps = deps, .text = LogoutWaitLine.fx_login };
             const result = login_flow.logout(alloc, revocation_transport.provider(), wait_line.notice()) catch |err| switch (err) {
                 error.SessionDeleteFailed => {
@@ -3111,6 +3135,8 @@ fn runNonInteractiveWithDeps(
                     .codex => "fx models: Codex model catalog is unavailable\n",
                     .grok => "fx models: Grok model catalog is unavailable\n",
                     .google => "fx models: Google model catalog is unavailable\n",
+                    .zen => "fx models: OpenCode Zen model catalog is unavailable\n",
+                    .go => "fx models: OpenCode Go model catalog is unavailable\n",
                     .configured => "fx models: Configured model catalog is unavailable\n",
                 });
                 return .handled_failure;
@@ -3727,6 +3753,80 @@ fn writeStderr(deps: RunDeps, text: []const u8) !void {
     try deps.write_stderr(deps.stderr_ctx, text);
 }
 
+/// Reads an OpenCode Zen or Go API key from a hidden terminal prompt and
+/// saves it in the profile's private auth file. `command` names the command
+/// in failure messages, such as `fx login`.
+fn runOpenCodeKeySetup(
+    alloc: Allocator,
+    deps: RunDeps,
+    provider: model_provider.ProviderId,
+    command: []const u8,
+) !bool {
+    if (provider != .zen and provider != .go) return false;
+    if (!try deps.setup_terminal_available(deps.setup_ctx)) {
+        try writePasteFailure(alloc, deps, command, "an interactive terminal is required to paste an API key");
+        return false;
+    }
+    const product = if (provider == .go) "OpenCode Go" else "OpenCode Zen";
+    const prompt = try alloc.print("Paste {s} API key (input hidden): ", .{product});
+    defer alloc.free(prompt);
+    try writeStderr(deps, prompt);
+    const key = deps.read_masked_key(
+        deps.setup_ctx,
+        alloc,
+        deps.write_stderr,
+        deps.stderr_ctx,
+    ) catch |err| {
+        if (isTerminalOrOutputGone(err)) return err;
+        try writeStderr(deps, "\n");
+        try writePasteFailure(alloc, deps, command, "API key was not saved");
+        return false;
+    };
+    defer secret.zeroAndFree(alloc, key);
+    try writeStderr(deps, "\n");
+    const kind: opencode_session.Kind = if (provider == .go) .go else .zen;
+    opencode_login.saveApiKey(alloc, kind, key) catch |err| {
+        if (isTerminalOrOutputGone(err)) return err;
+        try writePasteFailure(alloc, deps, command, "API key was not saved");
+        return false;
+    };
+    const path = if (kind == .go) profile_paths.displayText("~/.fx/go-auth.json") else profile_paths.displayText("~/.fx/zen-auth.json");
+    const message = try alloc.print("Saved {s} API key to {s}.\n", .{ product, path });
+    defer alloc.free(message);
+    try writeStdout(deps, message);
+    return true;
+}
+
+fn runOpenCodeLogout(alloc: Allocator, deps: RunDeps, kind: opencode_session.Kind) !RunResult {
+    const product = if (kind == .go) "OpenCode Go" else "OpenCode Zen";
+    const outcome = opencode_session.logout(kind) catch {
+        const message = try alloc.print("fx logout: failed to durably remove saved {s} API key\n", .{product});
+        defer alloc.free(message);
+        try writeStderr(deps, message);
+        return .handled_failure;
+    };
+    switch (outcome) {
+        .deleted => {
+            const message = try alloc.print("Signed out of {s}.\n", .{product});
+            defer alloc.free(message);
+            try writeStdout(deps, message);
+            return .handled_success;
+        },
+        .missing => {
+            const message = try alloc.print("No {s} API key found.\n", .{product});
+            defer alloc.free(message);
+            try writeStdout(deps, message);
+            return .handled_success;
+        },
+        .deleted_not_durable => {
+            const message = try alloc.print("fx logout: failed to durably remove saved {s} API key\n", .{product});
+            defer alloc.free(message);
+            try writeStderr(deps, message);
+            return .handled_failure;
+        },
+    }
+}
+
 /// Reads and stores an AI Gateway API key. `command` names the command in
 /// failure messages, such as `fx login`.
 fn runPasteSetup(
@@ -3889,6 +3989,15 @@ fn runLoginCommand(alloc: Allocator, cfg: Config, deps: RunDeps, rest: []const [
     if (login_provider == .google) {
         return runGooglePlanLogin(alloc, cfg, deps);
     }
+    if (login_provider == .zen or login_provider == .go) {
+        if (!try runOpenCodeKeySetup(alloc, deps, login_provider, if (login_provider == .zen) "fx login zen" else "fx login go")) return .handled_failure;
+        var switch_notice: ProviderSwitchLoginNotice = .{};
+        defer switch_notice.deinit(alloc);
+        if (!try activateProviderSelection(alloc, cfg, deps, login_provider, .provider_login, null, null, &switch_notice)) return .handled_failure;
+        try writeStdout(deps, if (login_provider == .zen) "Signed in with OpenCode Zen.\n" else "Signed in with OpenCode Go.\n");
+        try switch_notice.write(deps);
+        return .handled_success;
+    }
     // Preserve the original `fx login` behavior for scripts and users.
     var kept_text: ?[]u8 = null;
     defer if (kept_text) |text| alloc.free(text);
@@ -3934,7 +4043,7 @@ fn runLoginCommand(alloc: Allocator, cfg: Config, deps: RunDeps, rest: []const [
         },
         .codex => try writeStdout(deps, "Signed in with Codex.\n"),
         .grok => try writeStdout(deps, "Signed in with Grok.\n"),
-        .google => unreachable,
+        .google, .zen, .go => unreachable,
         .configured => try writeStdout(deps, configuredLoginNotice()),
     }
     try switch_notice.write(deps);
@@ -7191,7 +7300,7 @@ fn retryKeptSignOuts(
         .grok => .{ .grok, "Grok", LogoutWaitLine.grok_kept, grok_oauth.retryKeptSignOuts },
         .google => .{ .google, "Google", LogoutWaitLine.google_kept, google_oauth.retryKeptSignOuts },
         .gateway => .{ .fx_login, "Vercel", LogoutWaitLine.fx_login_kept, login_flow.retryKeptSignOuts },
-        .configured => return,
+        .zen, .go, .configured => return,
     };
     var transport = hangup_watch.signInTransport(cfg.gateway_provider.oauth_transport);
     const wait_line: LogoutWaitLine = .{ .deps = deps, .text = wait_text };

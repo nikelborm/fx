@@ -591,9 +591,20 @@ pub fn Runtime(comptime App: type) type {
                     // has a credential to switch to; it goes stale the moment
                     // a key lands in the environment or the keychain.
                     try app.auth.refreshSourceInventory(app.alloc);
-                    if (query.provider == .google) {
-                        try openKeyStageForProvider(app, query.prefix, .google, .api_key, .google);
-                        return true;
+                    switch (query.provider) {
+                        .google => {
+                            try openKeyStageForProvider(app, query.prefix, .google, .api_key, .google);
+                            return true;
+                        },
+                        .zen => {
+                            try openKeyStageForProvider(app, query.prefix, .zen, .api_key, .zen);
+                            return true;
+                        },
+                        .go => {
+                            try openKeyStageForProvider(app, query.prefix, .go, .api_key, .go);
+                            return true;
+                        },
+                        else => {},
                     }
                     // With detected keys the next column asks which to use
                     // (or `new` to paste one); with none there is nothing
@@ -798,6 +809,8 @@ pub fn Runtime(comptime App: type) type {
                 switch (target) {
                     .gateway => app.auth.openApiKeyPickerInline(app.alloc),
                     .google => app.auth.openGoogleApiKeyPickerInline(app.alloc),
+                    .zen => app.auth.openOpenCodeApiKeyPickerInline(app.alloc, .zen),
+                    .go => app.auth.openOpenCodeApiKeyPickerInline(app.alloc, .go),
                 }
             }
             errdefer if (stage == .api_key) app.auth.cancelInlineApiKeyEntry(app.alloc);
@@ -1193,6 +1206,12 @@ fn methodAnnotation(
             .oauth => "",
         };
     }
+    if (provider == .zen or provider == .go) {
+        return switch (method) {
+            .api_key => if (in_use) "API key · current" else "API key",
+            .oauth, .plan => "",
+        };
+    }
     return if (in_use) "current" else "";
 }
 
@@ -1362,6 +1381,8 @@ const ColumnTestApp = struct {
         fn openApiKeyPickerInline(self: *TestAuth, _: std.mem.Allocator) void {
             self.key_entry_active = true;
         }
+
+        fn openOpenCodeApiKeyPickerInline(_: *TestAuth, _: std.mem.Allocator, _: model_provider.ProviderId) void {}
 
         fn openGoogleApiKeyPickerInline(self: *TestAuth, _: std.mem.Allocator) void {
             self.key_entry_active = true;
@@ -1796,24 +1817,24 @@ test "provider column lists configured connections after built-ins with source a
 
     var column: ColumnBuffer = .{};
     fillColumn(&app, .provider, "", &column);
-    try std.testing.expectEqual(@as(usize, 6), column.count);
+    try std.testing.expectEqual(@as(usize, 8), column.count);
     try std.testing.expectEqualStrings("vercel", column.labels[0]);
-    try std.testing.expectEqualStrings("local", column.labels[4]);
-    try std.testing.expectEqualStrings("settings", column.annotations[4]);
-    try std.testing.expectEqualStrings("gw-demo", column.labels[5]);
-    try std.testing.expectEqualStrings("mod demo-kit", column.annotations[5]);
+    try std.testing.expectEqualStrings("local", column.labels[6]);
+    try std.testing.expectEqualStrings("settings", column.annotations[6]);
+    try std.testing.expectEqualStrings("gw-demo", column.labels[7]);
+    try std.testing.expectEqualStrings("mod demo-kit", column.annotations[7]);
 
     const demo_id = try model_provider.parse("gw-demo").?.bind(app.provider_selection.definitions);
     try app.provider_selection.replaceSelection(demo_id, "openai/gpt-4.1-mini");
     fillColumn(&app, .provider, "", &column);
-    try std.testing.expectEqualStrings("settings", column.annotations[4]);
-    try std.testing.expectEqualStrings("mod demo-kit \u{00b7} current", column.annotations[5]);
+    try std.testing.expectEqualStrings("settings", column.annotations[6]);
+    try std.testing.expectEqualStrings("mod demo-kit \u{00b7} current", column.annotations[7]);
 
     const local_id = try model_provider.parse("local").?.bind(app.provider_selection.definitions);
     try app.provider_selection.replaceSelection(local_id, "local-model");
     fillColumn(&app, .provider, "", &column);
-    try std.testing.expectEqualStrings("settings \u{00b7} current", column.annotations[4]);
-    try std.testing.expectEqualStrings("mod demo-kit", column.annotations[5]);
+    try std.testing.expectEqualStrings("settings \u{00b7} current", column.annotations[6]);
+    try std.testing.expectEqualStrings("mod demo-kit", column.annotations[7]);
 
     fillColumn(&app, .provider, "gw-", &column);
     try std.testing.expectEqual(@as(usize, 1), column.count);
@@ -1843,7 +1864,7 @@ test "provider column fits all built-ins plus max configured connections" {
 
     var column: ColumnBuffer = .{};
     fillColumn(&app, .provider, "", &column);
-    try std.testing.expectEqual(@as(usize, 4 + configured_provider.max_providers), column.count);
+    try std.testing.expectEqual(@as(usize, 6 + configured_provider.max_providers), column.count);
     try std.testing.expectEqualStrings("conn-31", column.labels[column.count - 1]);
     try std.testing.expectEqualStrings("mod pack", column.annotations[column.count - 1]);
 }
@@ -1875,12 +1896,12 @@ test "configured rows keep their kind when a connection shares a built-in's name
 
     var column: ColumnBuffer = .{};
     fillColumn(&app, .provider, "", &column);
-    try std.testing.expectEqual(@as(usize, 6), column.count);
+    try std.testing.expectEqual(@as(usize, 8), column.count);
     try std.testing.expectEqual(ProviderRow{ .builtin = .gateway }, column.provider_rows[0]);
-    try std.testing.expectEqual(ProviderRow{ .configured = 0 }, column.provider_rows[4]);
-    try std.testing.expectEqualStrings("ai-gateway", column.labels[4]);
-    try std.testing.expectEqual(ProviderRow{ .configured = 1 }, column.provider_rows[5]);
-    try std.testing.expectEqualStrings("vercel", column.labels[5]);
+    try std.testing.expectEqual(ProviderRow{ .configured = 0 }, column.provider_rows[6]);
+    try std.testing.expectEqualStrings("ai-gateway", column.labels[6]);
+    try std.testing.expectEqual(ProviderRow{ .configured = 1 }, column.provider_rows[7]);
+    try std.testing.expectEqualStrings("vercel", column.labels[7]);
 
     // A filter keeps each connection's row with its own label and annotation.
     fillColumn(&app, .provider, "ai-gate", &column);
@@ -1901,6 +1922,8 @@ test "configured rows keep their kind when a connection shares a built-in's name
 test "only a built-in provider with methods opens a method column on Space" {
     try std.testing.expect(providerRowOpensMethods(.{ .builtin = .gateway }));
     try std.testing.expect(providerRowOpensMethods(.{ .builtin = .google }));
+    try std.testing.expect(providerRowOpensMethods(.{ .builtin = .zen }));
+    try std.testing.expect(providerRowOpensMethods(.{ .builtin = .go }));
     try std.testing.expect(!providerRowOpensMethods(.{ .builtin = .codex }));
     try std.testing.expect(!providerRowOpensMethods(.{ .configured = 0 }));
 }

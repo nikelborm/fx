@@ -3691,7 +3691,7 @@ tmuxTest(
       TIMEOUT,
     );
     const rows = question.split("\n").map((line) => line.trim()).filter((line) => /^[›]?\s*\d\. /.test(line));
-    expect(rows).toEqual(["› 1. vercel", "2. google", "3. codex", "4. grok"]);
+    expect(rows).toEqual(["› 1. vercel", "2. google", "3. codex", "4. grok", "5. zen", "6. go"]);
     expect(question).not.toContain("Code:");
 
     await session.sendKeys("Down");

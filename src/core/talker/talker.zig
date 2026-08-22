@@ -307,7 +307,7 @@ fn ignoreEvent(_: *anyopaque, _: stream_provider.Event) void {}
 fn stillBound(alloc: Allocator, provider: model_provider.ProviderId) Allocator.Error!bool {
     switch (provider) {
         .configured => |configured| if (configured.binding == null) return false,
-        .gateway, .codex, .grok, .google => return true,
+        .gateway, .codex, .grok, .google, .zen, .go => return true,
     }
     var registry = config_runtime.loadConfiguredProviders(alloc) catch |err| {
         if (err == error.OutOfMemory) return error.OutOfMemory;

@@ -30,6 +30,8 @@ pub const ResumeFailure = enum {
     /// (`config_runtime.modelNotSelectedMessage`).
     codex_model_not_selected,
     grok_model_not_selected,
+    zen_model_not_selected,
+    go_model_not_selected,
     model_not_selected,
     unavailable,
 };
@@ -45,6 +47,8 @@ pub fn classifyResumeFailure(err: anyerror) ResumeFailure {
         error.ConfiguredProviderRemoved => .connection_removed,
         error.CodexModelNotSelected => .codex_model_not_selected,
         error.GrokModelNotSelected => .grok_model_not_selected,
+        error.ZenModelNotSelected => .zen_model_not_selected,
+        error.GoModelNotSelected => .go_model_not_selected,
         error.ConfiguredModelNotSelected => .model_not_selected,
         else => .unavailable,
     };
@@ -60,6 +64,8 @@ pub fn resumeFailureText(failure: ResumeFailure) []const u8 {
         .connection_removed => "This session's custom connection is no longer in settings. Add it back, or start a new session.",
         .codex_model_not_selected => config_runtime.modelNotSelectedMessage(error.CodexModelNotSelected).?,
         .grok_model_not_selected => config_runtime.modelNotSelectedMessage(error.GrokModelNotSelected).?,
+        .zen_model_not_selected => config_runtime.modelNotSelectedMessage(error.ZenModelNotSelected).?,
+        .go_model_not_selected => config_runtime.modelNotSelectedMessage(error.GoModelNotSelected).?,
         .model_not_selected => config_runtime.modelNotSelectedMessage(error.ConfiguredModelNotSelected).?,
         .unavailable => "Unable to resume this session.",
     };

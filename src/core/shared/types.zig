@@ -152,6 +152,8 @@ pub const CredentialSource = enum {
     grok_subscription,
     gemini_api_key,
     google_subscription,
+    zen_api_key,
+    go_api_key,
     host_managed,
     configured,
 };
@@ -161,8 +163,8 @@ pub const CredentialSource = enum {
 pub fn billingOf(source: ?CredentialSource) ?session_usage.Billing {
     const known = source orelse return null;
     return switch (known) {
-        .chatgpt_subscription, .grok_subscription, .google_subscription => .subscription,
-        .vercel_oidc_token, .ai_gateway_api_key, .fx_login, .stored_key, .gemini_api_key => .metered,
+        .chatgpt_subscription, .grok_subscription, .google_subscription, .go_api_key => .subscription,
+        .vercel_oidc_token, .ai_gateway_api_key, .fx_login, .stored_key, .gemini_api_key, .zen_api_key => .metered,
         .host_managed, .configured => null,
     };
 }

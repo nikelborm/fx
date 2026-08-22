@@ -68,7 +68,7 @@ fn authPickerRowCount(view: auth_runtime.PickerView) u16 {
         };
     }
     if (view.stage == .api_key) return 4;
-    if (view.stage == .root and view.include_skip) return 20;
+    if (view.stage == .root and view.include_skip) return @intCast(14 + view.choiceCount());
     if (isSetupListStage(view.stage)) {
         const detail_count = view.selectedDetailLines().len;
         return @intCast(2 + @max(view.choiceCount(), 1) + if (detail_count > 0) 1 + detail_count else 0);
@@ -91,7 +91,7 @@ fn setupChoiceLabel(view: auth_runtime.PickerView, choice: auth_runtime.Choice) 
                 .switch_provider => "Model provider",
                 .change_team => "Vercel team",
                 .switch_credential => "Credential source",
-                .login, .chatgpt_login, .grok_login, .google_login, .gemini_api_key, .setup, .automatic => "",
+                .login, .chatgpt_login, .grok_login, .google_login, .gemini_api_key, .zen_login, .go_login, .setup, .automatic => "",
             },
             .provider, .source, .team => "",
         },
@@ -102,6 +102,8 @@ fn setupChoiceLabel(view: auth_runtime.PickerView, choice: auth_runtime.Choice) 
                 .grok_login => "Grok subscription",
                 .google_login => view.googlePlanLabel(),
                 .gemini_api_key => "Gemini API key",
+                .zen_login => "OpenCode Zen API key",
+                .go_login => "OpenCode Go API key",
                 .setup => "AI Gateway API key",
                 .connections, .change_team, .switch_credential, .switch_provider, .automatic => "",
             },
@@ -123,7 +125,7 @@ fn setupChoiceValue(view: auth_runtime.PickerView, choice: auth_runtime.Choice) 
                     view.activeSourceLabel()
                 else
                     "not connected",
-                .login, .chatgpt_login, .grok_login, .google_login, .gemini_api_key, .setup, .automatic => "",
+                .login, .chatgpt_login, .grok_login, .google_login, .gemini_api_key, .zen_login, .go_login, .setup, .automatic => "",
             },
             .provider, .source, .team => "",
         },
@@ -134,6 +136,8 @@ fn setupChoiceValue(view: auth_runtime.PickerView, choice: auth_runtime.Choice) 
                 .grok_login => if (view.available_sources.contains(.grok_subscription)) "connected" else "not connected",
                 .google_login => if (view.available_sources.contains(.google_subscription)) "connected" else "not connected",
                 .gemini_api_key => if (view.available_sources.contains(.gemini_api_key)) "connected" else "not connected",
+                .zen_login => if (view.available_sources.contains(.zen_api_key)) "connected" else "not connected",
+                .go_login => if (view.available_sources.contains(.go_api_key)) "connected" else "not connected",
                 .setup => if (view.available_sources.contains(.stored_key))
                     "stored"
                 else if (view.available_sources.contains(.ai_gateway_api_key))
@@ -392,21 +396,62 @@ const onboarding_note = "   ⚠︎ Note: fx is experimental and defaults to auto
 const onboarding_note_link = onboarding_note ++ " \x1b]8;id=fx-onboarding;https://fx.sh/docs/stability\x1b\\\x1b[4mLearn more\x1b[24m\x1b]8;;\x1b\\";
 
 fn onboardingProjectedRowIndex(view: auth_runtime.PickerView, row_index: u16, row_count: u16) u16 {
-    if (row_count >= 20) return row_index;
+    const choice_count: u16 = @intCast(view.choiceCount());
+    const full_count: u16 = 14 + choice_count;
+    if (row_count >= full_count) return row_index;
 
-    const selected_row: u16 = 8 + @as(u16, @intCast(view.selectedIndex()));
-    const priority = [_]u16{ selected_row, 13, 9, 10, 11, 12, 8, 17, 7, 14, 5, 0, 2, 3, 6, 15, 16, 1, 4, 18, 19 };
-
+    const choice_first: u16 = 8;
+    const choice_last: u16 = choice_first + choice_count;
+    const note_row: u16 = choice_last;
+    const esc_row: u16 = note_row + 3;
+    const selected_row: u16 = choice_first + @as(u16, @intCast(view.selectedIndex()));
+    var priority: [32]u16 = undefined;
+    var len: u16 = 0;
+    priority[len] = selected_row;
+    len += 1;
+    const last_choice: u16 = choice_last -| 1;
+    if (choice_count > 1 and last_choice != selected_row) {
+        priority[len] = last_choice;
+        len += 1;
+    }
+    for (choice_first..choice_last) |row| {
+        if (row == selected_row or row == last_choice) continue;
+        priority[len] = @intCast(row);
+        len += 1;
+    }
+    for ([_]u16{ note_row, esc_row, 7, 5, 0, 2, 3, 6 }) |row| {
+        if (row >= full_count or row == selected_row) continue;
+        var present = false;
+        for (priority[0..len]) |existing| if (existing == row) {
+            present = true;
+            break;
+        };
+        if (present) continue;
+        priority[len] = row;
+        len += 1;
+    }
+    for (0..full_count) |row| {
+        if (row == selected_row) continue;
+        var present = false;
+        for (priority[0..len]) |existing| if (existing == row) {
+            present = true;
+            break;
+        };
+        if (present) continue;
+        if (len >= priority.len) break;
+        priority[len] = @intCast(row);
+        len += 1;
+    }
     var projected_index: u16 = 0;
-    for (0..20) |source_row| {
-        for (priority[0..@min(row_count, priority.len)]) |included_row| {
+    for (0..full_count) |source_row| {
+        for (priority[0..@min(row_count, len)]) |included_row| {
             if (source_row != included_row) continue;
             if (projected_index == row_index) return @intCast(source_row);
             projected_index += 1;
             break;
         }
     }
-    return 19;
+    return full_count - 1;
 }
 
 fn composeOnboardingPickerRow(
@@ -421,15 +466,13 @@ fn composeOnboardingPickerRow(
     if (width == 0) return row;
 
     const source_row_index = onboardingProjectedRowIndex(view, row_index, row_count);
-    const maybe_choice_index: ?usize = switch (source_row_index) {
-        8 => 0,
-        9 => 1,
-        10 => 2,
-        11 => 3,
-        12 => 4,
-        13 => 5,
-        else => null,
-    };
+    const choice_count: u16 = @intCast(view.choiceCount());
+    const choice_first: u16 = 8;
+    const choice_last: u16 = choice_first + choice_count;
+    const maybe_choice_index: ?usize = if (source_row_index >= choice_first and source_row_index < choice_last)
+        @intCast(source_row_index - choice_first)
+    else
+        null;
     if (maybe_choice_index) |choice_index| {
         const choice = view.choiceAt(choice_index) orelse return row;
         const selected = view.choiceIsSelected(choice);
@@ -446,7 +489,13 @@ fn composeOnboardingPickerRow(
     }
 
     try row.appendSlice(alloc, ui_render.hint_style);
-    const label = switch (source_row_index) {
+    const note_row: u16 = choice_last;
+    const esc_row: u16 = note_row + 3;
+    const label = if (source_row_index == note_row)
+        if (display_width.visibleWidthIgnoringAnsi(onboarding_note_link) <= width) onboarding_note_link else onboarding_note
+    else if (source_row_index == esc_row)
+        "   esc to set up later · explore all commands with /help"
+    else switch (source_row_index) {
         0 => "   Welcome to fx",
         1 => "",
         2 => "   fx can access AI models with an account, subscription, or API key.",
@@ -455,10 +504,6 @@ fn composeOnboardingPickerRow(
         5 => "   You can change this anytime with /provider.",
         6 => "",
         7 => "   Get started",
-        14 => if (display_width.visibleWidthIgnoringAnsi(onboarding_note_link) <= width) onboarding_note_link else onboarding_note,
-        15, 16 => "",
-        17 => "   esc to set up later · explore all commands with /help",
-        18, 19 => "",
         else => "",
     };
     try row_text.appendClipped(alloc, &row, label, width);
@@ -708,10 +753,12 @@ fn composeApiKeyPickerRow(
         0 => try row_text.appendClipped(
             alloc,
             &row,
-            if (view.api_key_target == .google)
-                "   Paste your Gemini API key"
-            else
-                "   Paste your AI Gateway API key",
+            switch (view.api_key_target) {
+                .google => "   Paste your Gemini API key",
+                .zen => "   Paste your OpenCode Zen API key",
+                .go => "   Paste your OpenCode Go API key",
+                .gateway => "   Paste your AI Gateway API key",
+            },
             width,
         ),
         1 => {
@@ -2425,7 +2472,7 @@ test "auth onboarding composes the welcome copy and setup choices" {
         .include_skip = true,
     };
 
-    try std.testing.expectEqual(@as(u16, 20), authPickerRowCount(view));
+    try std.testing.expectEqual(@as(u16, 22), authPickerRowCount(view));
     var screen: std.ArrayList(u8) = .empty;
     defer screen.deinit(alloc);
     for (0..authPickerRowCount(view)) |row_index| {
@@ -2473,11 +2520,19 @@ test "auth onboarding composes the welcome copy and setup choices" {
     defer grok_row.deinit(alloc);
     try std.testing.expect(std.mem.find(u8, grok_row.items, "Sign in with Grok") != null);
 
-    var unselected_row = try composeAuthPickerRow(alloc, view, 13, authPickerRowCount(view), 100);
+    var zen_row = try composeAuthPickerRow(alloc, view, 13, authPickerRowCount(view), 100);
+    defer zen_row.deinit(alloc);
+    try std.testing.expect(std.mem.find(u8, zen_row.items, "Sign in with OpenCode Zen") != null);
+
+    var go_row = try composeAuthPickerRow(alloc, view, 14, authPickerRowCount(view), 100);
+    defer go_row.deinit(alloc);
+    try std.testing.expect(std.mem.find(u8, go_row.items, "Sign in with OpenCode Go") != null);
+
+    var unselected_row = try composeAuthPickerRow(alloc, view, 15, authPickerRowCount(view), 100);
     defer unselected_row.deinit(alloc);
     try std.testing.expect(std.mem.find(u8, unselected_row.items, "Add an API key") != null);
 
-    var narrow_note = try composeAuthPickerRow(alloc, view, 14, authPickerRowCount(view), 58);
+    var narrow_note = try composeAuthPickerRow(alloc, view, 16, authPickerRowCount(view), 58);
     defer narrow_note.deinit(alloc);
     try std.testing.expect(std.mem.find(u8, narrow_note.items, "https://fx.sh/docs/stability") == null);
 
@@ -2641,7 +2696,7 @@ test "auth picker renders the staged switch and disabled team screens" {
         .stage = .provider,
     };
     const provider_rows = authPickerRowCount(provider_view);
-    try std.testing.expectEqual(@as(u16, 6), provider_rows);
+    try std.testing.expectEqual(@as(u16, 8), provider_rows);
     var google_row = try composeAuthPickerRow(alloc, provider_view, 3, provider_rows, 80);
     defer google_row.deinit(alloc);
     try std.testing.expect(std.mem.find(u8, google_row.items, "Google") != null);

@@ -186,6 +186,8 @@ test {
     _ = @import("core/auth/oauth.zig");
     _ = @import("core/auth/oauth_session.zig");
     _ = @import("core/auth/oauth_transport.zig");
+    _ = @import("core/auth/opencode_login.zig");
+    _ = @import("core/auth/opencode_session.zig");
     _ = @import("core/auth/pending_revocation.zig");
     _ = @import("core/auth/plan.zig");
     _ = @import("core/auth/provider_catalog.zig");
@@ -791,6 +793,8 @@ test {
     _ = @import("gateway/google_gemini.zig");
     _ = @import("gateway/google_gemini_models.zig");
     _ = @import("gateway/google_gemini_permission_reviewer.zig");
+    _ = @import("gateway/opencode.zig");
+    _ = @import("gateway/opencode_models.zig");
     _ = @import("gateway/host_chat_completions.zig");
     _ = @import("gateway/host_google_gemini.zig");
     _ = @import("gateway/host_model_catalog.zig");

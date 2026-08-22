@@ -64,7 +64,7 @@ fn credentialKind(source: ?types.CredentialSource) CredentialKind {
     const value = source orelse return .sign_in;
     return switch (value) {
         .fx_login, .chatgpt_subscription, .grok_subscription, .google_subscription => .sign_in,
-        .ai_gateway_api_key, .stored_key, .gemini_api_key => .api_key,
+        .ai_gateway_api_key, .stored_key, .gemini_api_key, .zen_api_key, .go_api_key => .api_key,
         .vercel_oidc_token => .oidc_token,
         .host_managed, .configured => .other,
     };

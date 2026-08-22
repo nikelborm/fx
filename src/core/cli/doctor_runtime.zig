@@ -502,6 +502,8 @@ pub fn loginCommand(provider: model_provider.ProviderId) []const u8 {
         .codex => "fx login codex",
         .grok => "fx login grok",
         .google => credentials.google_login_options,
+        .zen => "fx login zen",
+        .go => "fx login go",
         .configured => profile_paths.displayText(if (comptime experiment_build.included)
             "check the connection's auth in ~/.fx/settings.json or its mod"
         else
@@ -653,6 +655,8 @@ fn appendResolvedStartupCheck(
         const fix: []const u8 = switch (err) {
             error.CodexModelNotSelected => "fx provider codex",
             error.GrokModelNotSelected => "fx provider grok",
+            error.ZenModelNotSelected => "fx provider zen",
+            error.GoModelNotSelected => "fx provider go",
             error.ConfiguredModelNotSelected => profile_paths.displayText("save a model under \"models\" in ~/.fx/settings.json"),
         };
         const checks = checks_or_null orelse return;

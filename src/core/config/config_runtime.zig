@@ -601,6 +601,8 @@ pub fn modelEnvOverride() ?[]const u8 {
 pub const ModelSelectionError = error{
     CodexModelNotSelected,
     GrokModelNotSelected,
+    ZenModelNotSelected,
+    GoModelNotSelected,
     ConfiguredModelNotSelected,
 };
 
@@ -635,7 +637,7 @@ pub fn settingsModelFor(
     return models.get(provider) orelse switch (provider) {
         .gateway => default_model,
         .google => run_model orelse google_gemini_models.default_model,
-        .codex, .grok, .configured => run_model orelse return modelNotSelectedError(provider).?,
+        .codex, .grok, .zen, .go, .configured => run_model orelse return modelNotSelectedError(provider).?,
     };
 }
 
@@ -650,6 +652,8 @@ test "a run's model for a provider is its settings entry, else fx's default for 
     try std.testing.expectEqualStrings("run/model", try settingsModelFor("gateway/default", &models, .codex, "run/model"));
     try std.testing.expectError(error.CodexModelNotSelected, settingsModelFor("gateway/default", &models, .codex, null));
     try std.testing.expectError(error.GrokModelNotSelected, settingsModelFor("gateway/default", &models, .grok, null));
+    try std.testing.expectError(error.ZenModelNotSelected, settingsModelFor("gateway/default", &models, .zen, null));
+    try std.testing.expectError(error.GoModelNotSelected, settingsModelFor("gateway/default", &models, .go, null));
     // The settings' entry wins over both.
     try models.putCopy(alloc, .gateway, "settings/gateway");
     try models.putCopy(alloc, .codex, "settings-codex");
@@ -664,6 +668,8 @@ fn modelNotSelectedError(provider: model_provider.ProviderId) ?ModelSelectionErr
     return switch (provider) {
         .codex => error.CodexModelNotSelected,
         .grok => error.GrokModelNotSelected,
+        .zen => error.ZenModelNotSelected,
+        .go => error.GoModelNotSelected,
         .gateway, .google, .configured => error.ConfiguredModelNotSelected,
     };
 }
@@ -693,6 +699,8 @@ pub fn modelNotSelectedMessage(err: anyerror) ?[]const u8 {
     return switch (err) {
         error.CodexModelNotSelected => "no Codex model is selected; run `fx provider codex` to choose one, " ++ for_this_run,
         error.GrokModelNotSelected => "no Grok model is selected; run `fx provider grok` to choose one, " ++ for_this_run,
+        error.ZenModelNotSelected => "no OpenCode Zen model is selected; run `fx provider zen` to choose one, " ++ for_this_run,
+        error.GoModelNotSelected => "no OpenCode Go model is selected; run `fx provider go` to choose one, " ++ for_this_run,
         error.ConfiguredModelNotSelected => profile_paths.displayText("no model is selected for this connection; save one under \"models\" in ~/.fx/settings.json, " ++ for_this_run),
         else => null,
     };
@@ -6754,7 +6762,7 @@ test "unknown provider names settings.json and installed mods, and FX_HOME moves
     const msg = try unknownProviderMessage(alloc, "remte");
     defer alloc.free(msg);
     try std.testing.expectEqualStrings(
-        "unknown provider remte; expected gateway, google, codex, grok, or a name under \"providers\" in ~/.fx/settings.json or an installed mod",
+        "unknown provider remte; expected gateway, google, codex, grok, zen, go, or a name under \"providers\" in ~/.fx/settings.json or an installed mod",
         msg,
     );
     try profile_paths.useFxHome("/Users/example/fx-home", "/Users/example");
@@ -6762,7 +6770,7 @@ test "unknown provider names settings.json and installed mods, and FX_HOME moves
     const moved = try unknownProviderMessage(alloc, "remte");
     defer alloc.free(moved);
     try std.testing.expectEqualStrings(
-        "unknown provider remte; expected gateway, google, codex, grok, or a name under \"providers\" in $FX_HOME/settings.json or an installed mod",
+        "unknown provider remte; expected gateway, google, codex, grok, zen, go, or a name under \"providers\" in $FX_HOME/settings.json or an installed mod",
         moved,
     );
 }

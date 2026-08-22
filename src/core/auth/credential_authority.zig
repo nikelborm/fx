@@ -26,6 +26,8 @@ pub fn derive(
         .fx_login,
         .stored_key,
         .gemini_api_key,
+        .zen_api_key,
+        .go_api_key,
         .host_managed,
         .configured,
         => hash.update("\x00slot\x00"),

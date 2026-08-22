@@ -3001,6 +3001,8 @@ test "provider option lists the catalog providers in order, then configured conn
             .{ "google", "Google" },
             .{ "codex", "Codex subscription" },
             .{ "grok", "Grok subscription" },
+            .{ "zen", "OpenCode Zen" },
+            .{ "go", "OpenCode Go" },
             .{ "remote", "remote" },
         };
     const options = parsed.value.object.get("options").?.array.items;

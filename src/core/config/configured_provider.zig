@@ -313,7 +313,7 @@ fn leave(at: ?*FailurePath) void {
 
 // `model_provider.zig` imports this file, so the advice spells the providers
 // out; a test keeps them in the catalog's order.
-const reserved_provider_advice = "gateway, google, codex, and grok are fx's own providers; give the connection another name";
+const reserved_provider_advice = "gateway, google, codex, grok, zen, and go are fx's own providers; give the connection another name";
 
 /// What the person does about a setting fx refused with `err`, or null when
 /// `err` is not one the settings parser returns.
@@ -876,7 +876,7 @@ pub fn validate_id(id: []const u8) error{ LimitExceeded, InvalidProviderId, Rese
     for (id) |byte| {
         if (!std.ascii.isAlphanumeric(byte) and byte != '_' and byte != '-') return error.InvalidProviderId;
     }
-    for ([_][]const u8{ "gateway", "codex", "grok" }) |reserved| {
+    for ([_][]const u8{ "gateway", "codex", "grok", "zen", "go" }) |reserved| {
         if (std.ascii.eqlIgnoreCase(id, reserved)) return error.ReservedProviderId;
     }
 }

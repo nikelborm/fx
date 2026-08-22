@@ -749,6 +749,8 @@ fn providerLabel(provider: model_provider.ProviderId) []const u8 {
         .codex => "ChatGPT",
         .grok => "Grok",
         .google => "Google",
+        .zen => "OpenCode Zen",
+        .go => "OpenCode Go",
         .configured => "the configured provider",
     };
 }
